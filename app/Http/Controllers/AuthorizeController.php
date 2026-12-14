@@ -106,18 +106,15 @@ class AuthorizeController extends Controller
 
         $optionalAmount = function_exists('GetPackageOptionalAmount') ? GetPackageOptionalAmount() : 0;
 
-        // Apply a promo ONLY if the member applied it in the promo box during this checkout
-        // (stored by UserController::updateStep). A promo saved on the account is ignored.
-        // Same discount rule as SubscriptionController. Fail-safe: if the discount would leave
-        // nothing to charge ($0, e.g. a 100%-off promo), the promo is out of date, or the lookup
-        // fails, charge the full price so the member can always still pay.
+        // Apply the member's saved promo-code discount to the plan amount (same rule as
+        // SubscriptionController). Fail-safe: if the discount would leave nothing to charge
+        // ($0, e.g. a 100%-off promo) or the promo lookup fails, charge the full price so
+        // existing promo users can always still pay.
         $chargeAmount = (float) $planDetails->amount + (float) $optionalAmount;
-        $checkoutPromoId = session('checkout_promo_id');
-        if (!empty($checkoutPromoId)) {
+        if (!empty($user->promo_code_id)) {
             try {
-                $promo = \App\Models\Promocode::find($checkoutPromoId);
-                $today = date('Y-m-d');
-                if ($promo && $promo->valid_from <= $today && $promo->valid_to >= $today) {
+                $promo = \App\Models\Promocode::find($user->promo_code_id);
+                if ($promo) {
                     $planAmount = (float) $planDetails->amount;
                     $discount = $promo->member_discount_type === 'fixed'
                         ? (float) $promo->member_discount_amount
@@ -188,7 +185,7 @@ class AuthorizeController extends Controller
         // Idempotency
         $processedKey = 'authorize-processed-' . $invoiceNumber;
         if (Cache::has($processedKey)) {
-            session()->forget(['authorize_invoice_number', 'authorize_plan_id', 'authorize_amount', 'checkout_promo_id']);
+            session()->forget(['authorize_invoice_number', 'authorize_plan_id', 'authorize_amount']);
             return redirect('/dashboard')->with('success', 'Payment already completed.');
         }
 
@@ -247,14 +244,14 @@ class AuthorizeController extends Controller
 
         Cache::put($processedKey, true, now()->addHours(24));
         Cache::forget('authorize-lock-' . $invoiceNumber);
-        session()->forget(['authorize_invoice_number', 'authorize_plan_id', 'authorize_amount', 'checkout_promo_id']);
+        session()->forget(['authorize_invoice_number', 'authorize_plan_id', 'authorize_amount']);
 
         return redirect('/dashboard')->with('success', 'Payment successful.');
     }
 
     public function cancel(Request $request)
     {
-        session()->forget(['authorize_invoice_number', 'authorize_plan_id', 'authorize_amount', 'checkout_promo_id']);
+        session()->forget(['authorize_invoice_number', 'authorize_plan_id', 'authorize_amount']);
         return redirect('/dashboard?action=change-plan')
             ->with('info', 'Payment cancelled.');
     }
