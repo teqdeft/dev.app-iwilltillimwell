@@ -105,7 +105,20 @@ class AuthorizeController extends Controller
         }
 
         $optionalAmount = function_exists('GetPackageOptionalAmount') ? GetPackageOptionalAmount() : 0;
-        $amount = number_format(((float) $planDetails->amount + (float) $optionalAmount), 2, '.', '');
+
+        // Apply the member promo-code discount to the plan amount (same rule as SubscriptionController).
+        $planAmount = (float) $planDetails->amount;
+        if (!empty($user->promo_code_id)) {
+            $promo = \App\Models\Promocode::find($user->promo_code_id);
+            if ($promo) {
+                $discount = $promo->member_discount_type === 'fixed'
+                    ? (float) $promo->member_discount_amount
+                    : round($planAmount * (float) $promo->member_discount_amount / 100, 2);
+                $planAmount = max(0, round($planAmount - $discount, 2));
+            }
+        }
+
+        $amount = number_format(($planAmount + (float) $optionalAmount), 2, '.', '');
 
         // 3. Unique invoiceNumber (max 20 chars, used as our marker)
         $invoiceNumber = 'INV' . substr((string) time(), -7) . strtoupper(substr(uniqid(), -6));
