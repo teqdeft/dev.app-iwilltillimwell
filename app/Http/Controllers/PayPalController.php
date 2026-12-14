@@ -118,19 +118,30 @@ public function createPayment(Request $request)
     // Price comes from the DB, NOT from the form. Form can only choose which plan.
     $optionalAmount = function_exists('GetPackageOptionalAmount') ? GetPackageOptionalAmount() : 0;
 
-    // Apply the member promo-code discount to the plan amount (same rule as SubscriptionController).
-    $planAmount = (float) $planDetails->amount;
+    // Apply the member's saved promo-code discount to the plan amount (same rule as
+    // SubscriptionController). Fail-safe: if the discount would leave nothing to charge
+    // ($0, e.g. a 100%-off promo) or the promo lookup fails, charge the full price so
+    // existing promo users can always still pay.
+    $chargeAmount = (float) $planDetails->amount + (float) $optionalAmount;
     if (!empty($user->promo_code_id)) {
-        $promo = \App\Models\Promocode::find($user->promo_code_id);
-        if ($promo) {
-            $discount = $promo->member_discount_type === 'fixed'
-                ? (float) $promo->member_discount_amount
-                : round($planAmount * (float) $promo->member_discount_amount / 100, 2);
-            $planAmount = max(0, round($planAmount - $discount, 2));
+        try {
+            $promo = \App\Models\Promocode::find($user->promo_code_id);
+            if ($promo) {
+                $planAmount = (float) $planDetails->amount;
+                $discount = $promo->member_discount_type === 'fixed'
+                    ? (float) $promo->member_discount_amount
+                    : round($planAmount * (float) $promo->member_discount_amount / 100, 2);
+                $discounted = round(max(0, $planAmount - $discount) + (float) $optionalAmount, 2);
+                if ($discounted > 0) {
+                    $chargeAmount = $discounted;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('PayPal promo discount skipped: ' . $e->getMessage());
         }
     }
 
-    $amount = number_format(($planAmount + (float) $optionalAmount), 2, '.', '');
+    $amount = number_format($chargeAmount, 2, '.', '');
 
     // 4. Create PayPal order
     try {
