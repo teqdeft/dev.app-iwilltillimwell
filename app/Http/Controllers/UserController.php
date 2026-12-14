@@ -718,7 +718,10 @@ class UserController extends Controller
 
 				$user->plan = $input['select_plan'];
 
-				
+				// Remember the promo applied in the "Enter Your Promo Code" box for THIS checkout
+				// only. PayPal / Authorize.Net discount from this, never from the promo saved on
+				// the account, so a member who didn't apply a code pays the price they were shown.
+				session(['checkout_promo_id' => !empty($input['promo_code_id']) ? (int) $input['promo_code_id'] : null]);
 
             }
 
